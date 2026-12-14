@@ -22,6 +22,7 @@ this was written; the file formats are undocumented and may change between Claud
 - **Shell commands contain text that is not a command.** Commit messages, inline scripts and heredocs have lines that start with words like "make" or "find". `commandLabels()` strips heredoc bodies and quoted strings before splitting; the counts are still an estimate.
 - **Lookup tables keyed by user text need own-key checks.** A prompt starting with "constructor" or a file ending in ".toString" would otherwise return a function from `Object.prototype` and put a non-string label into the stats. `openerLabel()` and `languageLabel()` use `Object.hasOwn`.
 - **Do not spread a data-sized array into `Math.max`.** History can hold hundreds of thousands of rows, which exceeds the argument limit. Use a loop or `reduce`.
+- **Every git worktree gets its own transcript directory**, and most worktrees are deleted by the time the recap runs. `repoName()` in `collect.ts` maps a path to its repository: by the T3 Code and Claude Code worktree path patterns first, then by asking git for paths that still exist. Projects are keyed by repository folder name, so two clones with the same name count as one project.
 - **Subagent transcripts are separate files** under a `subagents/` directory inside a session directory. They count toward tokens and tools but not sessions or prompts.
 - **Resumed sessions may repeat records** (inferred, not confirmed). Records are deduplicated by `uuid` across all files to be safe.
 

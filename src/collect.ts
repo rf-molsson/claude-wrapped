@@ -4,7 +4,7 @@ import {
   commandLabels, languageLabel, modelLabel, openerLabel, politeCount, projectLabel, questionWordLabel, repeatLabel,
   replyPhraseCounts, slashLabel, tellLabels, toolLabel,
 } from "./privacy.ts";
-import { createReadStream } from "node:fs";
+import { createReadStream, readFileSync, statSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 
 export interface Ranked { label: string; count: number }
@@ -223,6 +223,39 @@ async function loadHistory(path: string): Promise<HistoryRow[]> {
   return rows;
 }
 
+// Worktree paths, recognizable after the worktree itself is deleted: T3 Code's
+// ~/.t3/worktrees/<repo>/<name> and <repo>/t3-<id>, and Claude Code's <repo>/.claude/worktrees/<name>.
+const T3_WORKTREE_HOME = /^(.*\/\.t3\/worktrees\/[^/]+)\//;
+const WORKTREE_DIR = /\/(t3(code)?-[0-9a-f]{8}(-[0-9a-f]{16})?|\.claude\/worktrees\/[^/]+)(\/|$)/;
+const GIT_WORKTREE = /^gitdir:\s*(.+)\/\.git\/worktrees\//m;
+const repoNames = new Map<string, string>();
+
+// The folder name of the repository a path is in, so a repo's worktrees and subfolders
+// count as one project. Repos are keyed by name: clones in different places merge too.
+function repoName(path: string): string {
+  let name = repoNames.get(path);
+  if (name !== undefined) return name;
+  let root = path.replace(/\\/g, "/").replace(/\/+$/, "");
+  const home = T3_WORKTREE_HOME.exec(root), wt = WORKTREE_DIR.exec(root);
+  if (home) root = home[1];
+  else if (wt) root = root.slice(0, wt.index);
+  else {
+    for (let dir = root; dir.lastIndexOf("/") > 0; dir = dir.slice(0, dir.lastIndexOf("/"))) {
+      let gitdir: string | undefined;
+      try {
+        const git = statSync(`${dir}/.git`, { throwIfNoEntry: false });
+        if (git) gitdir = git.isFile() ? GIT_WORKTREE.exec(readFileSync(`${dir}/.git`, "utf8"))?.[1] ?? dir : dir;
+      } catch { /* unreadable: keep walking up */ }
+      if (gitdir === undefined) continue;
+      root = gitdir;
+      break;
+    }
+  }
+  name = root.split("/").filter(Boolean).pop() ?? "";
+  repoNames.set(path, name);
+  return name;
+}
+
 // Transcript prompts that are not already in history are added to the history counts.
 // A prompt is "already there" when history holds the same text on the same day, or any
 // entry within MATCH_MS of it (history shortens pasted text, so text alone is not enough).
@@ -295,7 +328,8 @@ export async function collect(
     const slash = SLASH_RE.exec(r.display);
     if (slash) { history.addSlash(slash[1]); index.add("/" + slash[1].toLowerCase(), when); continue; }
     const pasted = r.display.includes("[Pasted") || (!!r.pastedContents && Object.keys(r.pastedContents).length > 0);
-    history.add(r.display, when, String(r.project), r.project, pasted);
+    const repo = repoName(String(r.project));
+    history.add(r.display, when, repo, repo, pasted);
     index.add(r.display, when);
   }
   index.seal();
@@ -387,10 +421,12 @@ export async function collect(
           sessionPrompts++;
           if (chain > chainStats.max) chainStats.max = chain;
           chain = 0;
-          win.add(text, when, project, o.cwd);
+          // The directory name encodes the full path: a fallback key, never a name to show.
+          const repo = typeof o.cwd === "string" ? repoName(o.cwd) : "";
+          win.add(text, when, repo || project, repo);
           if (merge && !index.take(text, when)) {
             transcriptOnly++;
-            history.add(text, when, typeof o.cwd === "string" ? o.cwd : project, o.cwd, Array.isArray(content) && content.some((c: { type: string }) => c.type === "image"));
+            history.add(text, when, repo || project, repo, Array.isArray(content) && content.some((c: { type: string }) => c.type === "image"));
           }
           if (o.promptSource === "suggestion_accepted") w.suggested++; else if (o.promptSource === "queued") w.queued++;
           if (o.permissionMode) { handsOffN++; if (o.permissionMode === "bypassPermissions" || o.permissionMode === "auto") w.handsOff++; }

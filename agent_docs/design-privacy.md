@@ -80,7 +80,7 @@ it before any label function, or the additions are ignored for those two.
 ## Project names
 
 Hidden by default: `collect()` emits `projectLabel(rank)`. With `--show-projects` it emits
-the last path segment of the project directory, and `wrapped.ts` passes those names to the
+the folder name of the repository the prompt was typed in (see `repoName()`), and `wrapped.ts` passes those names to the
 audit as `extraAllowed`. The page shows a note about hidden names only in the default mode
 (`namedProjects` in the inline data).
 
