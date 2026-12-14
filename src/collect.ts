@@ -107,6 +107,24 @@ const YES = new Set(["yes", "y", "yep", "yeah", "yup", "ok", "okay", "sure"]);
 const NO = new Set(["no", "nope", "nah"]);
 const median = (xs: number[]) => xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0;
 const SLASH_RE = /^\/([a-z][\w-]*)(\s|$)/i;
+// Apps built on the Agent SDK (T3 Code; sdk-ts is inferred to be older T3 Code builds) record
+// typed prompts without an origin field, as a string or as content blocks.
+const APP_ENTRYPOINTS = new Set(["t3-code", "sdk-ts"]);
+// Messages such apps inject into a session on their own, not typed by the user.
+const APP_NOTICE = /^(T3 Code stopped watching|Note: the T3 server restarted|Update on pull request #\d+ \(|Delegated task node:)/;
+
+// True when a user record holds a prompt the user typed, not a tool result, notice or summary.
+function isTypedPrompt(o: any, text: string): boolean {
+  if (o.isMeta || o.isSidechain || o.isCompactSummary || !text.trim()) return false;
+  const content = o.message?.content;
+  if (Array.isArray(content) && content.some((c: { type: string }) => c.type === "tool_result")) return false;
+  if (o.origin) return o.origin.kind === "human";
+  // Without an origin, bracketed text is a notice ("[Request interrupted", "[T3 Code: ...").
+  if (text.startsWith("[")) return false;
+  if (APP_ENTRYPOINTS.has(o.entrypoint)) return !APP_NOTICE.test(text);
+  // Older records say nothing about who wrote them; a plain string is taken as typed.
+  return typeof content === "string";
+}
 
 // Prompt-level counters, filled either from transcripts or from history.jsonl.
 class PromptAgg {
@@ -353,11 +371,7 @@ export async function collect(root: string, historyPath: string, showProjects: b
             : Array.isArray(content) ? content.filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("\n") : "";
           if (Array.isArray(content)) chainStats.errors += content.filter((c: { type: string; is_error?: boolean }) => c.type === "tool_result" && c.is_error).length;
           if (text.startsWith("[Request interrupted")) { w.interrupts++; continue; }
-          // Newer records say who wrote them. Older ones do not, so a plain string that is not a
-          // sidechain, a compaction summary or a bracketed notice is taken as typed by the user.
-          const human = o.origin ? o.origin.kind === "human"
-            : typeof content === "string" && !o.isSidechain && !o.isCompactSummary && !text.startsWith("[");
-          if (!human || o.isMeta || sub) continue;
+          if (sub || !isTypedPrompt(o, text)) continue;
           const when = new Date(o.timestamp ?? NaN);
           if (text.startsWith("<command-")) {
             const name = /<command-name>\/?([^<]*)</.exec(text)?.[1] ?? "";
