@@ -1,5 +1,5 @@
 // Entry point: collect -> audit -> derive -> inline into the page template.
-// Run with: node wrapped.ts [--show-projects] [--year=YYYY]
+// Run with: node wrapped.ts [--show-projects] [--include-scripts] [--year=YYYY]
 // Node runs this file directly by stripping the types; there is no compile step.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -11,11 +11,12 @@ import { derive } from "./src/insights.ts";
 const here = (relative: string) => new URL(relative, import.meta.url);
 async function main() {
   const args = process.argv.slice(2);
-  const known = (a: string) => a === "--show-projects" || a.startsWith("--year=");
+  const known = (a: string) => a === "--show-projects" || a === "--include-scripts" || a.startsWith("--year=");
   const unknown = args.filter((a) => !known(a));
-  if (unknown.length) throw new Error(`unknown argument ${unknown[0]}; usage: node wrapped.ts [--show-projects] [--year=YYYY]`);
+  if (unknown.length) throw new Error(`unknown argument ${unknown[0]}; usage: node wrapped.ts [--show-projects] [--include-scripts] [--year=YYYY]`);
 
   const showProjects = args.includes("--show-projects");
+  const includeScripts = args.includes("--include-scripts");
   const yearArg = args.find((a) => a.startsWith("--year="))?.slice(7);
   if (yearArg !== undefined && !/^\d{4}$/.test(yearArg)) throw new Error("--year expects a four digit year, as in --year=2025");
   const year = yearArg === undefined ? undefined : Number(yearArg);
@@ -34,7 +35,7 @@ async function main() {
   const home = homedir();
   // Claude Code keeps its data elsewhere when CLAUDE_CONFIG_DIR is set.
   const claudeDir = process.env.CLAUDE_CONFIG_DIR || join(home, ".claude");
-  const { stats, projectNames, sources } = await collect(join(claudeDir, "projects"), join(claudeDir, "history.jsonl"), showProjects, year);
+  const { stats, projectNames, sources } = await collect(join(claudeDir, "projects"), join(claudeDir, "history.jsonl"), showProjects, year, includeScripts);
   if (!stats.prompts.total) throw new Error(`no prompts found under ${claudeDir}`);
 
   audit(stats, [home, basename(home)], showProjects ? new Set(projectNames) : new Set());

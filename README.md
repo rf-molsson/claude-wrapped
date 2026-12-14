@@ -32,6 +32,13 @@ if you run it in the first two weeks of January). It reads `~/.claude`, or the d
 node wrapped.ts --year=2025
 ```
 
+Prompts from `claude -p` are left out, since they are mostly scripts and tools rather than
+you typing. To count them as well:
+
+```bash
+node wrapped.ts --include-scripts
+```
+
 Tap or click the right side to go forward and the left side to go back. Hold to pause.
 Arrow keys and space also work, and `P` toggles pause.
 

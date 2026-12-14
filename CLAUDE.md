@@ -35,6 +35,7 @@ HTML story page (a year-end recap in the style of Spotify Wrapped).
 node wrapped.ts                    # write dist/claude-wrapped.html with project names hidden
 node wrapped.ts --show-projects    # same, with real project folder names
 node wrapped.ts --year=2025        # a specific calendar year instead of the latest
+node wrapped.ts --include-scripts  # also count `claude -p` prompts (entrypoint sdk-cli)
 ```
 
 There are no tests. To check a slide visually, open

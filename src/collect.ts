@@ -114,10 +114,12 @@ const APP_ENTRYPOINTS = new Set(["t3-code", "sdk-ts"]);
 const APP_NOTICE = /^(T3 Code stopped watching|Note: the T3 server restarted|Update on pull request #\d+ \(|Delegated task node:)/;
 
 // True when a user record holds a prompt the user typed, not a tool result, notice or summary.
-function isTypedPrompt(o: any, text: string): boolean {
+function isTypedPrompt(o: any, text: string, includeScripts: boolean): boolean {
   if (o.isMeta || o.isSidechain || o.isCompactSummary || !text.trim()) return false;
   const content = o.message?.content;
   if (Array.isArray(content) && content.some((c: { type: string }) => c.type === "tool_result")) return false;
+  // sdk-cli is `claude -p`: mostly scripts and tools generating titles or commit messages.
+  if (o.entrypoint === "sdk-cli" && !includeScripts) return false;
   if (o.origin) return o.origin.kind === "human";
   // Without an origin, bracketed text is a notice ("[Request interrupted", "[T3 Code: ...").
   if (text.startsWith("[")) return false;
@@ -245,7 +247,9 @@ class HistoryIndex {
   }
 }
 
-export async function collect(root: string, historyPath: string, showProjects: boolean, year?: number): Promise<CollectResult> {
+export async function collect(
+  root: string, historyPath: string, showProjects: boolean, year?: number, includeScripts = false,
+): Promise<CollectResult> {
   const seen = new Set<string>();
   const usage = new Map<string, { model: string; u: Record<string, number> }>();
   const tools = new Map<string, number>(), commands = new Map<string, number>();
@@ -371,7 +375,7 @@ export async function collect(root: string, historyPath: string, showProjects: b
             : Array.isArray(content) ? content.filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("\n") : "";
           if (Array.isArray(content)) chainStats.errors += content.filter((c: { type: string; is_error?: boolean }) => c.type === "tool_result" && c.is_error).length;
           if (text.startsWith("[Request interrupted")) { w.interrupts++; continue; }
-          if (sub || !isTypedPrompt(o, text)) continue;
+          if (sub || !isTypedPrompt(o, text, includeScripts)) continue;
           const when = new Date(o.timestamp ?? NaN);
           if (text.startsWith("<command-")) {
             const name = /<command-name>\/?([^<]*)</.exec(text)?.[1] ?? "";
